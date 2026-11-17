@@ -2632,5 +2632,11 @@
   "nodeId": "tests/source/source_design_test.py::test_c58_multi_column_query_completes_within_guard",
   "automationType": "python",
   "plmDescription": "设计文档 §4.2：ResultSetPy.next() 进入原生迭代时释放 GIL，避免主线程与原生工作线程互相等待的死锁（编号回填：原占位 RN146-SRC-035 / c58 multi column query completes within guard）"
+ },
+ "RN142-IDX-038": {
+  "name": "case50 table field union matches",
+  "nodeId": "tests/index/index_lifecycle_test.py::test_case50_table_field_union_matches",
+  "automationType": "python",
+  "plmDescription": "（占位）case50 table field union matches —— 待 PLM 用例导入后替换正式编号"
  }
 }

@@ -437,5 +437,6 @@
  "TsFile-803": "设计口径｜内容非 TsFile / 尾部 Magic 缺失",
  "TsFile-804": "设计口径｜版本字节不支持 → 错误码映射",
  "TsFile-805": "设计口径｜打开后远端内容变更不检测（长度缓存）",
- "TsFile-806": "设计口径｜多列读取不挂死（ResultSet.next 释放 GIL）"
+ "TsFile-806": "设计口径｜多列读取不挂死（ResultSet.next 释放 GIL）",
+ "RN142-IDX-038": "case50 table field union matches"
 }

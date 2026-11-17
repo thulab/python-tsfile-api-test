@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""RN-142 用例 1–14、16、49：索引生命周期/失效/损坏/边界。
+"""RN-142 用例 1–14、16、49–50：索引生命周期/失效/损坏/边界。
 
 设计：全部在 tmp_path 内对 D1/table 的副本操作（夹具由 session fixture 现造）。
 记录型用例（8 指纹边界 / 12 section 与 locator 篡改）不判产品失败，只登记实测。
@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -443,11 +444,11 @@ def test_case49_same_table_schema_conflict_aborts(d1_root, tmp_path):
     shutil.copy(copy_file(d1_root, "weather_a.tsfile"), str(data))
     schema = TableSchema("weather", [
         ColumnSchema("device", TSDataType.STRING, ColumnCategory.TAG),
-        ColumnSchema("region", TSDataType.STRING, ColumnCategory.TAG),
+        ColumnSchema("site", TSDataType.STRING, ColumnCategory.TAG),
         ColumnSchema("temperature", TSDataType.DOUBLE, ColumnCategory.FIELD),
         ColumnSchema("pressure", TSDataType.DOUBLE, ColumnCategory.FIELD),
     ])
-    frame = pd.DataFrame({"time": [1, 2], "device": ["dev_z", "dev_z"], "region": ["cn", "cn"],
+    frame = pd.DataFrame({"time": [1, 2], "device": ["dev_z", "dev_z"], "site": ["cn", "cn"],
                           "temperature": [1.0, 2.0], "pressure": [3.0, 4.0]})
     with TsFileTableWriter(str(data / "weather_conflict.tsfile"), schema) as writer:
         writer.write_dataframe(frame)
@@ -458,9 +459,49 @@ def test_case49_same_table_schema_conflict_aborts(d1_root, tmp_path):
             probe.close()
             errors[use_index] = None
         except Exception as exc:  # noqa: BLE001
-            errors[use_index] = "%s: %s" % (type(exc).__name__, str(exc)[:160])
+            errors[use_index] = "%s: %s" % (type(exc).__name__, str(exc)[:400])
     assert errors[False] is not None and errors[True] is not None, errors
-    assert "Incompatible schema" in (errors[False] or "") or \
-        "Incompatible schema" in (errors[True] or "")
+    assert "must agree on the tag columns they share" in (errors[False] or "") or \
+        "must agree on the tag columns they share" in (errors[True] or "")
     assert index_files(data) == [], "失败路径不应发布索引"
     print("[case 49] pass errors=%s index_published=False" % errors)
+
+
+def test_case50_table_field_union_matches(d1_root, tmp_path):
+    data = tmp_path / "union"
+    data.mkdir()
+    shutil.copy(copy_file(d1_root, "weather_a.tsfile"), str(data))
+    schema = TableSchema("weather", [
+        ColumnSchema("device", TSDataType.STRING, ColumnCategory.TAG),
+        ColumnSchema("region", TSDataType.STRING, ColumnCategory.TAG),
+        ColumnSchema("temperature", TSDataType.DOUBLE, ColumnCategory.FIELD),
+        ColumnSchema("pressure", TSDataType.DOUBLE, ColumnCategory.FIELD),
+    ])
+    frame = pd.DataFrame({"time": [1000, 1001], "device": ["dev_a", "dev_a"], "region": ["cn", "cn"],
+                          "temperature": [1.0, 2.0], "pressure": [3.0, 4.0]})
+    with TsFileTableWriter(str(data / "weather_union.tsfile"), schema) as writer:
+        writer.write_dataframe(frame)
+    probes = [TsFileDataFrame(str(data), show_progress=False, use_index=use_index)
+              for use_index in (False, True)]
+    try:
+        names = [[str(item) for item in probe.list_timeseries()] for probe in probes]
+        # 非索引模式按文件目录展开、索引模式按合并字段展开，顺序不同；比较集合与逐序列值。
+        assert set(names[0]) == set(names[1]), (names[0], names[1])
+        for name in ("weather.dev_a.cn.temperature", "weather.dev_a.cn.humidity",
+                     "weather.dev_a.cn.pressure"):
+            assert name in names[0], (name, names[0])
+        for name in sorted(set(names[0])):
+            np.testing.assert_array_equal(np.asarray(probes[0][name][:]),
+                                          np.asarray(probes[1][name][:]))
+        for probe in probes:
+            aligned = probe.loc[:, ["weather.dev_a.cn.pressure", "weather.dev_a.cn.humidity"]]
+            values = np.asarray(aligned.values)
+            assert len(aligned.timestamps) == 102, len(aligned.timestamps)
+            assert values.shape == (102, 2), values.shape
+            assert np.isnan(values[:100, 0]).all()
+            np.testing.assert_array_equal(values[100:, 0], np.array([3.0, 4.0]))
+            assert np.isnan(values[100:, 1]).all()
+    finally:
+        for probe in probes:
+            probe.close()
+    print("[case 50] pass series=%d union_rows=102" % len(names[0]))

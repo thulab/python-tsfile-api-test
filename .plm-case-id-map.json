@@ -1316,6 +1316,9 @@
   ],
   "TsFile-1196": [
    "tests/source/source_errors_test.py::test_c35_read_failure_after_open_rejected"
+  ],
+  "RN142-IDX-038": [
+   "tests/index/index_lifecycle_test.py::test_case50_table_field_union_matches"
   ]
  },
  "revmap": {
@@ -1757,7 +1760,8 @@
   "tests.source.source_errors_test::test_c39_source_closed_before_reader_close_is_safe": "TsFile-788",
   "tests.source.source_errors_test::test_c40_reader_closed_then_source_closed": "TsFile-789",
   "tests.source.source_errors_test::test_c41_reader_without_close_does_not_break_process": "TsFile-790",
-  "tests.source.source_tree_propagation_test::test_c29_tree_data_block_failures_do_not_silently_truncate": "TsFile-779"
+  "tests.source.source_tree_propagation_test::test_c29_tree_data_block_failures_do_not_silently_truncate": "TsFile-779",
+  "tests.index.index_lifecycle_test::test_case50_table_field_union_matches": "RN142-IDX-038"
  },
  "aliases": {
   "Python-Table-001": [
