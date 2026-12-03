@@ -17,6 +17,7 @@ from helpers import FailingBytesIO, OverReturnSource, TrackingBytesIO
 
 DATA = Path(__file__).parent / "data"
 TABLE_T1 = DATA / "simple_table_t1.tsfile"
+TABLE_MB = DATA / "simple_table_t1_multi_block.tsfile"
 
 
 def table_rows(source):
@@ -32,12 +33,14 @@ def table_rows(source):
     return rows
 
 
-def test_c26_query_time_read_failure_maps_to_file_read_error():
-    src = FailingBytesIO(TABLE_T1.read_bytes(), fail_after_bytes=1024)
+def test_c26_query_time_read_failure_maps_to_file_read_error(small_cache_blocks):
+    # 多块文件 + 4KB 缓存块：open 读完头/尾块（8077B）后，查询读中间数据块时截断。
+    # 注：缓存层自行管理底层 source 的位置，调用方 seek 位置不再是契约，
+    # 这里只验证错误映射与“不关闭 source”。
+    src = FailingBytesIO(TABLE_MB.read_bytes(), fail_after_bytes=5000)
     src.seek(11)
     with pytest.raises(FileReadError):
         table_rows(src)
-    assert src.tell() == 11
     assert src.close_calls == 0
 
 
@@ -92,13 +95,18 @@ def test_c32_non_io_exception_propagates_or_wraps():
         assert "read" in str(exc).lower() or "injected" in str(exc)
 
 
-def test_c33_source_closed_before_query():
-    src = TrackingBytesIO(TABLE_T1.read_bytes())
+def test_c33_source_closed_before_query(small_cache_blocks):
+    # 多块文件：open 只缓存头/尾块；source 关闭后查询需读中间数据块，必须拒绝。
+    src = TrackingBytesIO(TABLE_MB.read_bytes())
     reader = TsFileReader(src)
     src.close()
     with pytest.raises(Exception):  # noqa: B017
         result = reader.query_table("test", ["s0"])
-        result.close()
+        try:
+            while result.next():
+                pass
+        finally:
+            result.close()
     reader.close()
 
 
@@ -112,9 +120,10 @@ def test_c34_over_returning_source_recorded():
     print("c34 over-return:", outcome)
 
 
-def test_c35_read_failure_after_open_rejected():
+def test_c35_read_failure_after_open_rejected(small_cache_blocks):
     # 与编号 26/30 同族的本地 source 场景（远端 5xx 中途断流见 remote_sources 用例 21）
-    src = FailingBytesIO(TABLE_T1.read_bytes(), fail_after_bytes=512, exc=OSError)
+    # 多块文件 + 4KB 缓存块：open 完成后、查询读数据块时失败。
+    src = FailingBytesIO(TABLE_MB.read_bytes(), fail_after_bytes=5000, exc=OSError)
     with pytest.raises((FileReadError, FileOpenError)):
         table_rows(src)
 

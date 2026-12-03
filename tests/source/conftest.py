@@ -43,3 +43,24 @@ def fault_http_server(tmp_path_factory):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=10)
+
+
+@pytest.fixture
+def small_cache_blocks():
+    """把读缓存块调到产品下限 4096，使多块数据文件在查询期才读数据块。
+
+    仅本套件错误注入用例使用：文件 simple_table_t1_multi_block.tsfile 跨 4 个块，
+    open 只缓存头/尾块，查询期才读中间数据块，从而保留“查询期读失败”的注入语义。
+    """
+    from tsfile import get_tsfile_config, set_tsfile_config
+
+    original = get_tsfile_config()
+    set_tsfile_config({"read_cache_enabled_": True,
+                       "read_cache_block_size_": 4096})
+    try:
+        yield
+    finally:
+        set_tsfile_config({
+            "read_cache_enabled_": original["read_cache_enabled_"],
+            "read_cache_block_size_": original["read_cache_block_size_"],
+        })

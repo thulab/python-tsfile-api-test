@@ -14,6 +14,7 @@ from helpers import (BytesPathLike, FailingBytesIO, NoSizeRead, ReadOnlySource,
 DATA = Path(__file__).parent / "data"
 TABLE_T1 = DATA / "simple_table_t1.tsfile"
 TREE = DATA / "simple_tree.tsfile"
+TABLE_MB = DATA / "simple_table_t1_multi_block.tsfile"
 
 
 def table_rows(source):
@@ -89,7 +90,7 @@ def test_c09_none_and_invalid_sources(bad):
     assert "seekable binary file object" in str(err.value)
 
 
-def test_c10_seek_boundary_open_error_then_read_error():
+def test_c10_seek_boundary_open_error_then_read_error(small_cache_blocks):
     class SeekEndUnsupported(io.BytesIO):
         def seek(self, offset, whence=0):
             if whence == 2:
@@ -99,7 +100,8 @@ def test_c10_seek_boundary_open_error_then_read_error():
     with pytest.raises(FileOpenError):
         TsFileReader(SeekEndUnsupported(TABLE_T1.read_bytes()))
 
-    src = FailingBytesIO(TABLE_T1.read_bytes(), fail_at=4)
+    # 多块文件 + 4KB 缓存块：open 只缓存头/尾块，查询期第 3 次块读失败。
+    src = FailingBytesIO(TABLE_MB.read_bytes(), fail_at=3)
     with pytest.raises(FileReadError):
         table_rows(src)
 
