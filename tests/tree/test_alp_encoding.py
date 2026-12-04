@@ -3,8 +3,6 @@
 import math
 import struct
 
-import pytest
-
 from tsfile import (
     Compressor,
     Field,
@@ -48,8 +46,8 @@ DOUBLE_DENORM_MIN = struct.unpack("<d", struct.pack("<Q", 0x0000000000000001))[0
 
 
 def tree_float_value(index):
-    # The Python FLOAT Field validation rejects NaN/Inf (see
-    # test_special_values_and_enum); the reachable float specials stay here.
+    # NaN/Inf are covered by test_special_values_and_enum; this value matrix
+    # keeps finite specials so exact comparisons stay straightforward.
     m = index % 64
     if m == 1:
         return FLOAT_MAX
@@ -168,34 +166,63 @@ def test_tree_large_scale(tmp_path):
 
 
 def test_special_values_and_enum(tmp_path):
-    """Case 16: TSEncoding.ALP == 15 and reachable special values are bit-exact.
+    """Case 16: TSEncoding.ALP == 15 and special values are bit-exact.
 
-    The Python FLOAT Field path validates ``min_float32 <= value <= max_float32``
-    and therefore rejects NaN and +/-Inf at write time (OverflowError); the
-    DOUBLE path has no such check.  The rejection is asserted here and reported
-    as an observation; FLOAT NaN/Inf coverage stays on the C++ side (case 7).
+    The Python FLOAT Field path used to reject NaN and +/-Inf at write time
+    (OverflowError); product fix #1153 (commit 0891c7356, 2026-11-27) now
+    accepts non-finite values, matching the DOUBLE path.  Both paths are
+    asserted bit-exact here.
     """
     assert int(TSEncoding.ALP) == 15
 
-    # FLOAT NaN/Inf are not writable through the Python public API.
-    reject_device = "root.alp_py.special_reject"
-    reject_path = str(tmp_path / "ts168_tree_special_reject.tsfile")
-    reject_writer = TsFileWriter(reject_path)
+    # FLOAT NaN/Inf are writable since product fix #1153 (commit 0891c7356):
+    # Field.get_float_value accepts non-finite values.  Assert bit-exact
+    # round trip through the tree model.
+    special_device = "root.alp_py.special_reject"
+    special_path = str(tmp_path / "ts168_tree_special_reject.tsfile")
+    special_values = (FLOAT_NAN, FLOAT_INF, FLOAT_NEG_INF)
+    special_writer = TsFileWriter(special_path)
     try:
-        reject_writer.register_timeseries(
-            reject_device, measurement_schema("f", TSDataType.FLOAT)
+        special_writer.register_timeseries(
+            special_device, measurement_schema("f", TSDataType.FLOAT)
         )
-        for bad_value in (FLOAT_NAN, FLOAT_INF, FLOAT_NEG_INF):
-            with pytest.raises(OverflowError):
-                reject_writer.write_row_record(
-                    RowRecord(
-                        reject_device,
-                        0,
-                        [Field("f", bad_value, TSDataType.FLOAT)],
+        for special_row, special_value in enumerate(special_values):
+            special_writer.write_row_record(
+                RowRecord(
+                    special_device,
+                    special_row,
+                    [Field("f", special_value, TSDataType.FLOAT)],
+                )
+            )
+    finally:
+        special_writer.close()
+
+    special_reader = TsFileReader(special_path)
+    try:
+        special_result = special_reader.query_timeseries(
+            special_device, ["f"], 0, len(special_values) - 1
+        )
+        try:
+            special_row = 0
+            while special_result.next():
+                actual = special_result.get_value_by_name("f")
+                assert f32_bits(actual) == f32_bits(special_values[special_row]), (
+                    "row %d expected bits %s actual bits %s"
+                    % (
+                        special_row,
+                        f32_bits(special_values[special_row]).hex(),
+                        f32_bits(actual).hex(),
                     )
                 )
+                special_row += 1
+            assert special_row == len(special_values), "rows=%d expected %d" % (
+                special_row,
+                len(special_values),
+            )
+        finally:
+            special_result.close()
     finally:
-        reject_writer.close()
+        special_reader.close()
 
     device = "root.alp_py.special"
     path = str(tmp_path / "ts168_tree_special.tsfile")

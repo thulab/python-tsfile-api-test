@@ -1,15 +1,14 @@
 """TsFile-168 supplemental coverage: Python FLOAT NaN/Inf at the Field layer.
 
-Observed 2026-11-19 (problem report 2026-11-20): the tree-model Field path
-rejects FLOAT NaN/+Inf/-Inf with OverflowError because
-Field.get_float_value validates min_float32 <= v <= max_float32 (NaN compares
-false; +/-Inf exceeds the finite range). The table-model path and the DOUBLE
-path accept the same values.
+Historical context: as of 2026-11-19 (problem report 2026-11-20) the
+tree-model Field path rejected FLOAT NaN/+Inf/-Inf with OverflowError because
+Field.get_float_value validated min_float32 <= v <= max_float32 (NaN compares
+false; +/-Inf exceeds the finite range). Product fix #1153 (commit 0891c7356,
+2026-11-27) now accepts non-finite values, matching the table-model and DOUBLE
+paths.
 
-Tree-model FLOAT tests assert the EXPECTED behaviour and are marked
-xfail(strict=True): they xfail today and will XPASS once the binding is fixed,
-which is the signal to drop the marker. Table-model and DOUBLE tests are
-positive coverage.
+Tree-model FLOAT tests below are positive coverage and assert bit-exact round
+trip; table-model and DOUBLE tests are positive coverage as well.
 """
 
 import struct
@@ -97,10 +96,6 @@ def read_tree(path):
 
 @pytest.mark.parametrize("enc_name,encoding", FLOAT_ENCODINGS)
 @pytest.mark.parametrize("label,value", SPECIAL_VALUES)
-@pytest.mark.xfail(
-    strict=True,
-    reason="Python Field.get_float_value rejects FLOAT NaN/Inf; issue reported 2026-11-20",
-)
 def test_tree_float_special_writable(tmp_path, enc_name, encoding, label, value):
     path = tmp_path / ("tree_%s_%s.tsfile" % (enc_name, label))
     write_tree(path, encoding, TSDataType.FLOAT, value)
